@@ -3,3 +3,4 @@ services:
     image: longkeyy/dynu-updater:1.1
     container_name: dynu-updater
     restart: unless-stopped
+    env_file: ../../stack.env
