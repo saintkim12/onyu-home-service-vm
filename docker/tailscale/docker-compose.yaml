@@ -9,6 +9,10 @@ services:
       - NET_RAW
     environment:
       - TS_AUTHKEY=${TAILSCALE_AUTHKEY}
+      - TS_AUTH_ONCE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_HOSTNAME=service-vm
+      - TS_EXTRA_ARGS=--advertise-exit-node
     volumes:
       - /opt/data/tailscale:/var/lib/tailscale
       - /dev/net/tun:/dev/net/tun
