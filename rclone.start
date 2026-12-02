@@ -1,3 +1,5 @@
+#!/bin/sh
+modprobe fuse
 mkdir -p /mnt/lanraragi-s3
 rclone mount lanraragi-s3:lanraragi /mnt/lanraragi-s3 \
   --vfs-cache-mode=full \
