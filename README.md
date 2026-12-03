@@ -7,7 +7,7 @@
 | 디렉터리 | 설명 |
 |---|---|
 | `watchtower` | 컨테이너 이미지 자동 갱신, 이전 이미지 정리 |
-| `portainer` | Portainer (git 밖에서 관리) |
+| `portainer` | Portainer. 실행 인스턴스는 `/opt/setup` 아래에 있고 수동으로 동기화합니다. 이 compose는 참고용 사본입니다. |
 | `dozzle` | 컨테이너 로그 웹 뷰어 |
 | `tailscale` | 원격 접속 |
 | `dynu-updater` | Dynu DDNS 갱신 |
