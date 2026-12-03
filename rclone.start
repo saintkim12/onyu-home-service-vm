@@ -6,7 +6,8 @@ rclone mount lanraragi-s3:lanraragi /mnt/lanraragi-s3 \
   --cache-dir=/mnt/rclone-cache \
   --vfs-cache-max-size 4G \
   --vfs-cache-max-age 4h \
-  --vfs-cache-poll-interval 10m \
+  --vfs-cache-poll-interval 1m \
+  --vfs-cache-min-free-space 3G \
   --dir-cache-time=6h \
   --poll-interval=15s \
   --allow-other \
