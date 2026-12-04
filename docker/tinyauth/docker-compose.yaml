@@ -1,0 +1,20 @@
+services:
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:v5
+    container_name: tinyauth
+    restart: unless-stopped
+    ports:
+      - "${TINYAUTH_PORT}:3000"
+    volumes:
+      - /opt/data/tinyauth:/data
+    environment:
+      TINYAUTH_APPURL: ${TINYAUTH_APPURL}
+      # username:bcrypt per line; kept out of git and Portainer because bcrypt "$" breaks env interpolation
+      TINYAUTH_AUTH_USERSFILE: /data/users
+      TINYAUTH_AUTH_SECURECOOKIE: "true"
+      TINYAUTH_AUTH_SESSIONEXPIRY: ${TINYAUTH_SESSION_EXPIRY:-31536000}
+      TINYAUTH_AUTH_TRUSTEDPROXIES: ${TINYAUTH_TRUSTED_PROXIES}
+      TINYAUTH_DATABASE_PATH: /data/tinyauth.db
+      TINYAUTH_RESOURCES_PATH: /data/resources
+      TINYAUTH_LABELPROVIDER: none
+      TINYAUTH_ANALYTICS_ENABLED: "false"
