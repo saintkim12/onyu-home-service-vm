@@ -66,4 +66,4 @@
 - 컨테이너: Portainer의 스택 상태와 로그
 - lanraragi 마운트: rclone 로그 `/var/log/rclone-lanraragi.log`
 - 디스크: 루트 디스크 여유 공간 (rclone 캐시 `/mnt/rclone-cache`가 커질 수 있음)
-- 백업: `/opt/data`는 storage가 매일 04:00에 수집합니다. [BACKUP.md](https://github.com/saintkim12/onyu-home-storage/blob/main/BACKUP.md)
+- 백업: `/opt/data`는 storage가 매일 04:00에 수집합니다. [BACKUP.md](https://github.com/saintkim12/onyu-home-storage/blob/deploy/BACKUP.md)
