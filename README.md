@@ -42,17 +42,17 @@
 - 용도: kioskalbum 접속 전에 로그인을 요구합니다. NPM(nginx-lxc)이 `auth_request`로 tinyauth의 `/api/auth/nginx`를 호출합니다. NPM 설정 예시는 `proxmox` 저장소의 `nginx-lxc/config.auth.conf`입니다.
 - 접근 정책: 기본 거부(`TINYAUTH_AUTH_ACLS_POLICY=deny`). 허용 도메인은 `TINYAUTH_KIOSK_DOMAIN`, 허용 사용자는 `TINYAUTH_KIOSK_USERS`(쉼표 구분)입니다. 두 값은 Portainer 스택 Env에만 둡니다.
 - 데이터: `/opt/data/tinyauth`(컨테이너의 `/data`). 사용자 파일 `users`와 DB `tinyauth.db`가 있습니다. 사용자 파일은 git과 Portainer Env에 두지 않으며, `/opt/data` 백업에 포함됩니다.
-- 세션: 1년(`TINYAUTH_SESSION_EXPIRY`, 기본 31536000초). 쿠키는 상위 도메인에 설정됩니다.
+- 세션: 1년(`TINYAUTH_SESSION_EXPIRY`, 기본 31536000초). 세션 쿠키는 상위 도메인을 Domain으로 설정하며 Secure, HttpOnly, Max-Age 1년입니다.
 - `TINYAUTH_TRUSTED_PROXIES`에는 nginx-lxc의 IP를 넣습니다. 클라이언트 IP와 IP ACL이 이 값에 따라 동작합니다.
-- 리다이렉트 헤더 `X-Tinyauth-Location`은 tinyauth v5.0.7 이상에서 제공됩니다 (changelog 기준). 실행 중인 버전은 미검증입니다.
+- 리다이렉트 헤더 `X-Tinyauth-Location`은 tinyauth v5.0.7 이상에서 제공됩니다 (changelog 기준). 현재 실행 버전은 v5.2.0입니다.
 - 사용자 추가:
   1. service-vm에서 `docker run -i -t --rm ghcr.io/tinyauthapp/tinyauth:v5 user create --interactive`를 실행합니다. 대화형으로 입력해 비밀번호가 명령행 기록에 남지 않게 합니다.
   2. 출력된 `사용자명:해시` 한 줄을 `/opt/data/tinyauth/users`에 추가합니다.
   3. Portainer 스택 Env의 `TINYAUTH_KIOSK_USERS`에 사용자명을 추가하고 tinyauth 스택을 재배포합니다.
 - 접근 차단:
   1. `/opt/data/tinyauth/users`에서 해당 줄을 지우고 `TINYAUTH_KIOSK_USERS`에서 뺀 뒤 재배포합니다.
-  2. 이미 발급된 세션을 끊는 방법은 문서에서 찾지 못했습니다 (미검증). 기존 쿠키는 만료(최대 1년)까지 유효할 수 있습니다. 세션이 `tinyauth.db`에 있는지도 미검증이므로 DB 삭제를 폐기 방법으로 쓰지 않습니다.
-- 상태 확인: `docker exec tinyauth healthcheck`
+  2. 세션 폐기: `/opt/data/tinyauth/tinyauth.db`의 `sessions` 테이블에서 해당 사용자 또는 기기의 행을 삭제합니다. 로그아웃하면 그 세션의 행이 삭제됩니다. DB 파일 전체를 지우면 모든 사용자가 로그아웃됩니다.
+- 상태 확인: `docker exec tinyauth tinyauth healthcheck`
 
 ## 배포
 
