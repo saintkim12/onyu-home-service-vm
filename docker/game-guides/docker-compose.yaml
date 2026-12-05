@@ -1,0 +1,30 @@
+services:
+  game-guides:
+    image: nginx:alpine
+    container_name: game-guides
+    restart: unless-stopped
+    ports:
+      - '${GAME_GUIDES_PORT:-8350}:80'
+    volumes:
+      # 내용은 git 밖. PC 원본을 rsync로 반영한다.
+      - /opt/data/game-guides:/usr/share/nginx/html:ro
+    # 내용을 자주 고치므로 html/js/이미지 모두 매번 재검증하게 한다.
+    command:
+      - sh
+      - -c
+      - |
+        cat > /etc/nginx/conf.d/default.conf <<'CONF'
+        server {
+          listen 80;
+          server_tokens off;
+          root /usr/share/nginx/html;
+          index index.html;
+          charset utf-8;
+          charset_types text/css application/javascript;
+          location / {
+            add_header Cache-Control "no-cache" always;
+            try_files $$uri $$uri/ =404;
+          }
+        }
+        CONF
+        exec nginx -g 'daemon off;'
