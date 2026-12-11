@@ -13,7 +13,7 @@
 | `dynu-updater` | Dynu DDNS 갱신 |
 | `ntfy` | 알림 서버 |
 | `tinyauth` | kioskalbum 로그인 검사 (NPM `auth_request`). 아래 인증 절 |
-| `authentik` | 인증 서버 (Postgres, Redis 포함). **tinyauth로 교체됨**: 보호하는 서비스가 없어 약 1주 뒤 중지 예정 (삭제하지 않음) |
+| `authentik` | 인증 서버 (Postgres, Redis 포함). 2026-12-11 중지됨: Portainer 스택은 정지 상태로 남기고, 데이터 `/opt/data/authentik`와 DB 덤프 `/opt/backup/authentik`을 보존합니다 |
 | `changedetection` | 웹 페이지 변경 감지 |
 | `immich-kiosk` | album-vm의 Immich 사진을 화면에 띄우는 키오스크 |
 | `lanraragi` | 아카이브 서버 (Caddy 포함) |
