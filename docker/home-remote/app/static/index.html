@@ -37,6 +37,7 @@
   button.ghost { background:#eef1f6; color:var(--ink); }
   button.danger { background:var(--bad); }
   button:disabled { background:#c9ced9; color:#fff; cursor:not-allowed; }
+  a.btn { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:48px; padding:10px 16px; border-radius:12px; background:#eef1f6; color:var(--ink); font:inherit; font-weight:700; text-decoration:none; }
   .hint { color:var(--sub); font-size:13px; }
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:20; }
   .modal.open { display:flex; }
@@ -274,6 +275,13 @@ function actionButton(label, cls, body, desc) {
   return el("button", { class: cls, onclick: () => openConfirm({ title: label + " 확인", desc: desc, body: body, okLabel: label }) }, label);
 }
 
+function linkButtons(c) {
+  const links = c.links || [];
+  const ports = links.filter((l) => l.kind === "port");
+  return links.map((l) => el("a", { class: "btn", href: l.url, target: "_blank", rel: "noopener noreferrer" },
+    l.kind === "external" ? "외부" : ports.length > 1 ? "열기 " + l.port : "열기"));
+}
+
 function renderContainers(list, pf) {
   $("pfstate").textContent = pf.ok ? (pf.stale ? "오래됨" : "정상") : "Portainer 연결 실패";
   $("pfstate").className = "chip " + (pf.ok && !pf.stale ? "ok" : pf.ok ? "stale" : "bad");
@@ -283,7 +291,7 @@ function renderContainers(list, pf) {
       : c.state === "running" ? chip("실행 중", "ok") : chip(c.state || "-", "bad");
     const hl = c.stale ? null : c.health === "unhealthy" ? chip("unhealthy", "bad") : c.health === "healthy" ? chip("healthy", "ok")
       : c.health === "starting" ? chip("starting", "warn") : null;
-    const btns = [];
+    const btns = linkButtons(c);
     const ident = c.host + " / " + c.name;
     if (c.actions.includes("container.start") && c.state !== "running")
       btns.push(actionButton("시작", "", { action: "container.start", host: c.host, container: c.name }, ident + " 을(를) 시작합니다."));

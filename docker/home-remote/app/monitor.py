@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .clients import BACKUP_JOBS, PortainerError, parse_backup_status, parse_status, probe_http
 from .config import HOST_ENDPOINTS, HOST_NAMES, PI_HOST
 from .db import iso
+from .links import LinkProbes, external_map, published_tcp_ports
 from .policy import ENDPOINT_HOST, allowed_container_actions, can_redeploy
 
 log = logging.getLogger("home-remote.monitor")
@@ -46,6 +47,8 @@ class Monitor:
         self.minio = {"ok": None}
         self.backups_state = {"ok": False, "updated_at": None}
         self.backups = {j: {"ok": None, "finished_at": None, "running": False, "run": None} for j in BACKUP_JOBS}
+        self.links = LinkProbes(cfg.poll_seconds, clock)
+        self.external = external_map(cfg.url_checks)
         self.thread = None
 
     def start(self):
@@ -96,12 +99,14 @@ class Monitor:
             st = info.get("State") or {}
             out.append({
                 "host": host,
+                "id": it.get("Id"),
                 "name": name,
                 "state": st.get("Status"),
                 "health": (st.get("Health") or {}).get("Status"),
                 "restarts": info.get("RestartCount", 0),
                 "project": (it.get("Labels") or {}).get("com.docker.compose.project"),
                 "actions": allowed_container_actions(name),
+                "ports": published_tcp_ports(it.get("Ports")),
             })
         return out
 
@@ -204,8 +209,23 @@ class Monitor:
                 else:
                     self.containers[host] = items
                     self.endpoint_state[host] = {"ok": True, "updated_at": now}
+        for host, items in results.items():
+            if items is not None:
+                self.links.sync(host, self._address(host), items)
         fresh = [c for items in results.values() if items is not None for c in items]
         return fresh, generation
+
+    def _address(self, host):
+        h = self.cfg.hosts.get(host)
+        return h.address if h else None
+
+    def _links(self, host, c, confirmed):
+        if c["state"] != "running":
+            return []
+        out = [{"kind": "port", "port": port, "url": url} for port, url in confirmed.get((host, c["id"]), [])]
+        if c["name"] in self.external:
+            out.append({"kind": "external", "port": None, "url": self.external[c["name"]]})
+        return out
 
     def snapshot(self):
         now = self.clock()
@@ -229,12 +249,14 @@ class Monitor:
                     "uptime_s": v.get("uptime_s"),
                     "load1": v.get("load1"),
                 })
+            confirmed = self.links.confirmed()
             containers = []
             for host in HOST_ENDPOINTS:
                 stale = self._stale(self.endpoint_state[host], now)
                 for c in self.containers.get(host, []):
                     row = {k: c[k] for k in ("host", "name", "state", "health", "restarts", "actions")}
                     row["stale"] = stale
+                    row["links"] = self._links(host, c, confirmed)
                     containers.append(row)
             stacks_stale = self._stale(self.stacks_state, now)
             stacks = [{"id": s["id"], "name": s["name"], "host": s["host"], "can_redeploy": s["can_redeploy"],

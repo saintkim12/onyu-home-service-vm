@@ -1,5 +1,6 @@
 """Outbound clients: Portainer API, SSH runner, plain HTTP probes, ntfy."""
 
+import http.client
 import json
 import re
 import subprocess
@@ -146,6 +147,22 @@ def probe_http(url: str, timeout: float = 5.0):
     except (OSError, ValueError):
         return False, None
     return 200 <= code < 400, code
+
+
+class _FollowRedirects(urllib.request.HTTPRedirectHandler):
+    max_redirections = 3
+
+
+_FOLLOW = urllib.request.build_opener(_FollowRedirects)
+
+
+def probe_page(url: str, timeout: float = 5.0) -> bool:
+    """True when the final response, after up to three redirects, is 200 text/html."""
+    try:
+        with _FOLLOW.open(url, timeout=timeout) as r:
+            return r.status == 200 and r.headers.get_content_type() == "text/html"
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
 
 
 BLOCK_RE = re.compile(r"^\[([^\]]+)\] =+ .*? (Start|End) =+\s*$")

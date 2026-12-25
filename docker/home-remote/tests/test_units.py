@@ -10,7 +10,9 @@ import pytest
 from fakes import STATUS_OK, job_log  # noqa: F401  (fakes sets sys.path)
 from app.clients import demux_logs, parse_backup_status, parse_job_log, parse_status
 from app.config import Config, load_config, parse_ssh_hosts
+from app import links as link_mod
 from app.db import Db
+from app.links import LinkProbes, external_map, published_tcp_ports
 from app.pin import LOCKED, NOT_CONFIGURED, OK, WRONG, PinGuard
 from app.policy import allowed_container_actions
 
@@ -172,3 +174,49 @@ def test_backup_run_reports_verdict_from_summary(backup_runner):
     assert st.returncode == 0
     assert "=== volume running=0" in st.stdout and "=== restic-immich running=0" in st.stdout
     assert "=== s3-sync running=0" in st.stdout
+
+
+def test_published_tcp_ports_dedupes_and_skips_udp():
+    rows = [{"IP": "0.0.0.0", "PrivatePort": 8080, "PublicPort": 8320, "Type": "tcp"},
+            {"IP": "::", "PrivatePort": 8080, "PublicPort": 8320, "Type": "tcp"},
+            {"IP": "0.0.0.0", "PrivatePort": 53, "PublicPort": 5353, "Type": "udp"},
+            {"PrivatePort": 9000, "Type": "tcp"}]
+    assert published_tcp_ports(rows) == [8320]
+    assert published_tcp_ports(None) == []
+
+
+def test_external_map_takes_exact_names_and_web_urls_only():
+    got = external_map([("immich_server", "https://photos.example/"), ("auto-reserver-calendar", "http://calendar.example/"),
+                        ("ntfy", "javascript:alert(1)"), ("broken", "http:///x"), ("bad", "http://[::1"),
+                        ("immich_server", "http://other.example/")])
+    assert got == {"immich_server": "https://photos.example/", "auto-reserver-calendar": "http://calendar.example/"}
+
+
+class _Inline:
+    def submit(self, fn, *args):
+        fn(*args)
+
+
+def test_link_probe_keeps_link_through_one_miss_and_drops_after_three(monkeypatch):
+    answers = iter([True, False, True, False, False, False])
+    monkeypatch.setattr(link_mod, "probe_page", lambda url: next(answers))
+    now = [1000.0]
+    lp = LinkProbes(10, lambda: now[0])
+    lp.pool = _Inline()
+    rows = [{"id": "c1", "name": "svc", "state": "running", "ports": [8080]}]
+
+    def shown():
+        lp.sync("service-vm", "10.0.0.2", rows)
+        return bool(lp.confirmed().get(("service-vm", "c1")))
+
+    assert shown()
+    now[0] += lp.recheck
+    assert shown()
+    now[0] += lp.quick
+    assert shown()
+    now[0] += lp.recheck
+    assert shown()
+    now[0] += lp.quick
+    assert shown()
+    now[0] += lp.quick
+    assert not shown()
