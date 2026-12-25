@@ -37,7 +37,10 @@ class PinGuard:
             now = self.clock()
             if st["locked_until"] > now:
                 return LOCKED
-            if supplied is not None and hmac.compare_digest(supplied.encode("utf-8"), self.pin.encode("utf-8")):
+            # Nothing was guessed, so it must not count towards locking everyone out.
+            if not supplied:
+                return WRONG
+            if hmac.compare_digest(supplied.encode("utf-8"), self.pin.encode("utf-8")):
                 self.db.run("UPDATE pin_state SET failures=0, lockouts=0 WHERE id=1")
                 return OK
             failures = st["failures"] + 1

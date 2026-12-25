@@ -79,7 +79,8 @@ def test_pin_five_failures_lock_even_correct_pin(tmp_path):
     now = [1000.0]
     g = PinGuard(db, "4321", clock=lambda: now[0])
     assert [g.verify("0000") for _ in range(4)] == [WRONG] * 4
-    assert g.verify(None) == WRONG
+    assert [g.verify(p) for p in (None, "") * 5] == [WRONG] * 10  # no PIN: refused, not counted
+    assert g.verify("0000") == WRONG
     assert g.verify("4321") == LOCKED
     now[0] += 60 * 30  # lock grows with repeated lockouts but ends
     assert PinGuard(db, "4321", clock=lambda: now[0]).verify("4321") == OK
