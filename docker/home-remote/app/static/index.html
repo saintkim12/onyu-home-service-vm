@@ -45,7 +45,7 @@
   .sheet p { margin:6px 0; line-height:1.45; }
   input.pin { width:100%; font-size:28px; letter-spacing:.5em; text-align:center; padding:12px; border:2px solid var(--line); border-radius:12px; margin-top:8px; }
   pre { white-space:pre-wrap; word-break:break-word; background:#111827; color:#e5e7eb; padding:12px; border-radius:10px; font-size:12px; max-height:55vh; overflow:auto; }
-  .toast { position:fixed; left:12px; right:12px; bottom:16px; background:var(--ink); color:#fff; padding:12px 14px; border-radius:12px; display:none; z-index:30; }
+  .toast { position:fixed; left:12px; right:12px; top:60px; pointer-events:none; background:var(--ink); color:#fff; padding:12px 14px; border-radius:12px; display:none; z-index:30; }
   .toast.show { display:block; }
   @media (min-width: 640px) { .grid { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } }
 </style>
@@ -54,6 +54,7 @@
 <header>
   <h1>홈 리모트</h1>
   <small id="updated">불러오는 중…</small>
+  <button id="lock" class="ghost" style="display:none">잠그기</button>
 </header>
 <div id="offline" class="banner" hidden>앱에 연결할 수 없습니다. 아래 값은 마지막으로 받은 값이며 오래되었습니다.</div>
 <main>
@@ -96,7 +97,7 @@
   <div class="sheet">
     <h3 id="c-title"></h3>
     <p id="c-desc"></p>
-    <label class="hint" for="c-pin">PIN 4자리</label>
+    <label id="c-pin-label" class="hint" for="c-pin">PIN 4자리</label>
     <input id="c-pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
     <div class="btns">
       <button id="c-ok" class="danger">실행</button>
@@ -175,15 +176,45 @@ function renderHosts(hosts) {
   }
 }
 
+// The PIN is kept in this tab only and forgotten PIN_KEEP_MS after its last accepted use.
+const PIN_KEEP_MS = 30 * 60 * 1000;
+function savedPin() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem("pin"));
+    const left = v ? v.until - Date.now() : 0;
+    if (left > 0 && left <= PIN_KEEP_MS) return v.pin;
+    sessionStorage.removeItem("pin");
+  } catch (e) { /* storage unavailable: ask every time */ }
+  return null;
+}
+function showLock() { $("lock").style.display = savedPin() ? "" : "none"; }
+function forgetPin() {
+  try { sessionStorage.removeItem("pin"); } catch (e) { /* nothing stored */ }
+  showLock();
+}
+function notePin(status, pin) {
+  if (status === 401 || status === 429 || status === 503) { forgetPin(); return; }
+  if (status < 200 || status > 299) return;
+  try { sessionStorage.setItem("pin", JSON.stringify({ pin: pin, until: Date.now() + PIN_KEEP_MS })); } catch (e) { /* ask next time */ }
+  showLock();
+}
+function showPinInput(on) {
+  $("c-pin").style.display = $("c-pin-label").style.display = on ? "" : "none";
+  $(on ? "c-pin" : "c-ok").focus();
+}
+$("lock").onclick = () => { forgetPin(); toast("잠갔습니다. 다음부터 PIN을 다시 묻습니다"); };
+
 function openConfirm(opts) {
   $("c-title").textContent = opts.title;
   $("c-desc").textContent = opts.desc;
   $("c-pin").value = "";
   $("c-ok").textContent = opts.okLabel || "실행";
   $("confirm").classList.add("open");
-  $("c-pin").focus();
+  let saved = savedPin();
+  showPinInput(!saved);
   $("c-ok").onclick = async () => {
-    const pin = $("c-pin").value;
+    if (saved && !savedPin()) { saved = null; showPinInput(true); showLock(); toast("시간이 지나 PIN을 다시 입력해야 합니다"); return; }
+    const pin = saved || $("c-pin").value;
     if (!/^\d{4}$/.test(pin)) { toast("PIN 4자리를 입력하세요"); return; }
     $("c-ok").disabled = true;
     try {
@@ -193,6 +224,8 @@ function openConfirm(opts) {
         body: JSON.stringify(opts.body),
       });
       const j = await r.json().catch(() => ({}));
+      notePin(r.status, pin);
+      if (saved && !savedPin()) { saved = null; showPinInput(true); }
       if (r.status === 202) { toast((ACTION_LABEL[opts.body.action] || "작업") + " 요청을 보냈습니다"); closeConfirm(); refresh(); }
       else toast(j.detail || ("실패 (" + r.status + ")"));
     } catch (e) { toast("서버에 연결할 수 없습니다"); }
@@ -202,13 +235,15 @@ function openConfirm(opts) {
 function closeConfirm() { $("confirm").classList.remove("open"); $("c-pin").value = ""; }
 // Asks for the PIN in the sheet; resolves with the 4 digits, or null when cancelled.
 function askPin(title, desc) {
+  const saved = savedPin();
+  if (saved) return Promise.resolve(saved);
   return new Promise((resolve) => {
     $("c-title").textContent = title;
     $("c-desc").textContent = desc;
     $("c-pin").value = "";
     $("c-ok").textContent = "확인";
     $("confirm").classList.add("open");
-    $("c-pin").focus();
+    showPinInput(true);
     const done = (v) => { $("c-ok").onclick = null; $("c-cancel").onclick = closeConfirm; closeConfirm(); resolve(v); };
     $("c-ok").onclick = () => {
       const p = $("c-pin").value;
@@ -227,6 +262,7 @@ async function showLogs(host, name) {
   const r = await fetch("/api/logs", { method: "POST", headers: { "Content-Type": "application/json", "X-PIN": pin },
     body: JSON.stringify({ host: host, container: name }) });
   const j = await r.json().catch(() => ({}));
+  notePin(r.status, pin);
   if (!r.ok) { toast(j.detail || ("실패 (" + r.status + ")")); return; }
   $("v-title").textContent = name + " 로그 (최근 200줄)";
   $("v-text").textContent = j.text || "(비어 있음)";
@@ -326,6 +362,7 @@ async function showOutput(a) {
   if (!pin) return;
   const r = await fetch("/api/actions/" + encodeURIComponent(a.id), { headers: { "X-PIN": pin } });
   const j = await r.json().catch(() => ({}));
+  notePin(r.status, pin);
   if (!r.ok) { toast(j.detail || ("실패 (" + r.status + ")")); return; }
   $("v-title").textContent = (ACTION_LABEL[a.action] || a.action) + " · " + a.target;
   $("v-text").textContent = j.output || "(출력 없음)";
@@ -363,7 +400,8 @@ async function refresh() {
   }
 }
 refresh();
-setInterval(refresh, 10000);
+showLock();
+setInterval(() => { refresh(); showLock(); }, 10000);
 </script>
 </body>
 </html>
