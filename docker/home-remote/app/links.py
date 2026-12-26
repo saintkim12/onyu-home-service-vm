@@ -1,16 +1,19 @@
-"""Open-page links. Internal: a published TCP port of a running container that serves an HTML page.
-External: a URL_CHECKS entry named exactly like the container."""
+"""Address links. An address is any HTTP endpoint that answers, whatever the status code; a refused connection,
+a timeout or a reply that is not HTTP means no address. Internal: a published TCP port of a running container.
+Shortcuts: the fixed LAN addresses in config. External: a URL_CHECKS entry named exactly like the container;
+it is always linked, and its state comes from the URL check."""
 
 import threading
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from .clients import probe_page
-from .config import SELF_CONTAINER
+from .clients import probe_address
+from .config import SHORTCUTS
 
 FAIL_LIMIT = 3
 PROBE_WORKERS = 6
+SHORTCUT_SCOPE = "shortcut"
 
 
 def published_tcp_ports(ports):
@@ -33,9 +36,26 @@ def external_map(url_checks):
     return out
 
 
+def container_wants(host, address, containers):
+    """Probe targets of one host's running containers: {(host, container id, port): url}."""
+    want = {}
+    if address:
+        for c in containers:
+            if c["state"] == "running":
+                for port in c["ports"]:
+                    want[(host, c["id"], port)] = f"http://{address}:{port}/"
+    return want
+
+
+def shortcut_wants():
+    return {(SHORTCUT_SCOPE, name, 0): url for name, url in SHORTCUTS}
+
+
 @dataclass
 class _Probe:
     url: str
+    link: str = ""
+    code: int | None = None
     ok: bool = False
     misses: int = 0
     due: float = 0.0
@@ -43,10 +63,10 @@ class _Probe:
 
 
 class LinkProbes:
-    """Page probes for internal links, run on their own threads so the poll and the status API never
-    wait for a service. A port is re-checked on the poll interval's schedule; a confirmed link is
-    dropped only after FAIL_LIMIT misses in a row. Entries follow (host, container id, port), so a
-    recreated container or a changed port is probed afresh."""
+    """Answer probes for address links, run on their own threads so the poll and the status API never wait for
+    a service. A target is re-checked on the poll interval's schedule; a confirmed link is dropped only after
+    FAIL_LIMIT misses in a row. Entries follow (scope, ident, port), so a recreated container or a changed port
+    is probed afresh."""
 
     def __init__(self, poll_seconds, clock):
         self.clock = clock
@@ -58,18 +78,12 @@ class LinkProbes:
         self.probes = {}
         self.pool = ThreadPoolExecutor(max_workers=PROBE_WORKERS, thread_name_prefix="link-probe")
 
-    def sync(self, host, address, containers):
-        """containers: rows (id, name, state, ports) from one successful container read of host."""
-        want = {}
-        if address:
-            for c in containers:
-                if c["state"] == "running" and c["name"] != SELF_CONTAINER:
-                    for port in c["ports"]:
-                        want[(host, c["id"], port)] = f"http://{address}:{port}/"
+    def sync(self, scope, want):
+        """want: {(scope, ident, port): url} for everything this scope should show; other keys of the scope are dropped."""
         now = self.clock()
         due = []
         with self.lock:
-            for key in [k for k in self.probes if k[0] == host and k not in want]:
+            for key in [k for k in self.probes if k[0] == scope and k not in want]:
                 del self.probes[key]
             for key, url in want.items():
                 p = self.probes.get(key)
@@ -84,26 +98,27 @@ class LinkProbes:
     def confirmed(self):
         out = {}
         with self.lock:
-            for (host, cid, port), p in self.probes.items():
+            for (scope, ident, port), p in self.probes.items():
                 if p.ok:
-                    out.setdefault((host, cid), []).append((port, p.url))
+                    out.setdefault((scope, ident), []).append((port or 0, p.link, p.code))
         return {k: sorted(v) for k, v in out.items()}
 
     def _run(self, key, url):
-        ok = False
+        result = None
         try:
-            ok = probe_page(url)
+            result = probe_address(url)
         finally:
             with self.lock:
-                self._record(key, ok)
+                self._record(key, result)
 
-    def _record(self, key, ok):
+    def _record(self, key, result):
         p = self.probes.get(key)
         if p is None:
             return
         p.busy = False
         now = self.clock()
-        if ok:
+        if result is not None:
+            p.link, p.code = result
             p.ok, p.misses, p.due = True, 0, now + self.recheck
             return
         p.misses += 1

@@ -14,20 +14,26 @@
   header small { color:#c3c9d6; font-size:12px; }
   header small.down { color:#ffb4b4; font-weight:700; }
   .banner { background:#fff3d6; color:#6b4a00; padding:10px 14px; font-weight:600; border-bottom:1px solid #f0d9a0; }
-  main { padding:12px; max-width:720px; margin:0 auto; }
+  main { padding:12px 12px calc(84px + env(safe-area-inset-bottom)); max-width:720px; margin:0 auto; }
   body.offline main { opacity:.5; filter:grayscale(.7); }
   section { background:var(--card); border-radius:14px; padding:14px; margin-bottom:12px; box-shadow:0 1px 2px rgba(0,0,0,.05); min-width:0; }
+  section[hidden] { display:none; }
   section h2 { font-size:17px; margin:0 0 10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .grid { display:grid; grid-template-columns: minmax(0,1fr); gap:10px; }
+  .grid:empty { display:none; }
   .item { border:1px solid var(--line); border-radius:12px; padding:12px; min-width:0; }
   .item.stale { border-style:dashed; background:#f6f7f9; }
   .item.stale .name, .item.stale .meters, .item.stale .sub { color:var(--sub); }
+  .item.problem { border-color:var(--bad); box-shadow: inset 4px 0 0 var(--bad); }
   .row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .name { font-weight:700; font-size:16px; overflow-wrap:anywhere; min-width:0; }
   .sub { color:var(--sub); font-size:13px; margin-top:4px; }
+  .group { grid-column:1 / -1; font-size:13px; color:var(--sub); font-weight:700; margin:6px 0 -2px; }
+  .grid + h2 { margin-top:18px; }
   .chip { display:inline-block; padding:3px 9px; border-radius:999px; font-size:13px; font-weight:600; color:#fff; background:var(--sub); }
   .chip.ok { background:var(--ok); } .chip.warn { background:var(--warn); } .chip.bad { background:var(--bad); }
   .chip.stale { background:var(--stale); }
+  .states { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .bar { height:10px; background:var(--line); border-radius:6px; overflow:hidden; margin-top:6px; }
   .bar > span { display:block; height:100%; background:var(--accent); }
   .bar > span.hi { background:var(--bad); }
@@ -37,8 +43,23 @@
   button.ghost { background:#eef1f6; color:var(--ink); }
   button.danger { background:var(--bad); }
   button:disabled { background:#c9ced9; color:#fff; cursor:not-allowed; }
-  a.btn { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:48px; padding:10px 16px; border-radius:12px; background:#eef1f6; color:var(--ink); font:inherit; font-weight:700; text-decoration:none; }
+  button.toggle { background:none; color:var(--ink); padding:0; border-radius:0; flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px; text-align:left; }
+  button.toggle .name { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card-host { flex:0 0 auto; font-size:12px; font-weight:600; color:var(--sub); white-space:nowrap; }
+  a.btn { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:48px; padding:10px 14px; border-radius:12px; background:#eef1f6; color:var(--ink); font:inherit; font-weight:700; text-decoration:none; white-space:nowrap; }
+  a.btn .code { font-size:12px; font-weight:600; color:var(--bad); margin-left:4px; }
+  .card-head { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
+  .card-links { display:flex; gap:6px; flex:0 1 auto; justify-content:flex-end; flex-wrap:wrap; }
+  .card-body[hidden] { display:none; }
+  .card-body { margin-top:6px; }
   .hint { color:var(--sub); font-size:13px; }
+  .filter button { min-height:40px; padding:6px 12px; background:#eef1f6; color:var(--ink); font-size:15px; }
+  .filter button[aria-pressed="true"] { background:var(--ink); color:#fff; }
+  .tabbar { position:fixed; left:0; right:0; bottom:0; z-index:10; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:#fff; border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  .tabbar button { position:relative; background:none; color:var(--sub); min-height:58px; padding:6px 2px; border-radius:0; font-size:15px; font-weight:600; }
+  .tabbar button[aria-current="page"] { color:var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+  .badge { position:absolute; top:6px; left:calc(50% + 8px); background:var(--bad); color:#fff; border-radius:999px; font-size:11px; font-weight:700; min-width:18px; height:18px; padding:0 5px; line-height:18px; text-align:center; }
+  .badge[hidden] { display:none; }
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:flex-end; justify-content:center; z-index:20; }
   .modal.open { display:flex; }
   .sheet { background:#fff; width:100%; max-width:560px; border-radius:18px 18px 0 0; padding:18px 16px 24px; max-height:90vh; overflow:auto; }
@@ -59,15 +80,28 @@
 </header>
 <div id="offline" class="banner" hidden>앱에 연결할 수 없습니다. 아래 값은 마지막으로 받은 값이며 오래되었습니다.</div>
 <main>
-  <section>
+  <section data-tab="home" id="tab-home">
+    <h2>문제</h2>
+    <div id="problems" class="grid"></div>
+    <div id="problems-none" class="hint" hidden>문제가 없습니다.</div>
     <h2>호스트</h2>
     <div id="hosts" class="grid"></div>
+    <h2>바로가기</h2>
+    <div id="shortcuts" class="grid"></div>
+    <div id="shortcuts-none" class="hint" hidden>응답하는 바로가기가 없습니다.</div>
   </section>
-  <section>
-    <h2>컨테이너 <span id="pfstate" class="chip"></span></h2>
+  <section data-tab="services" id="tab-services" hidden>
+    <div id="vm-filter" class="filter btns">
+      <button type="button" data-vm="all">전체</button>
+      <button type="button" data-vm="service-vm">service-vm</button>
+      <button type="button" data-vm="dev-vm">dev-vm</button>
+      <button type="button" data-vm="album-vm">album-vm</button>
+    </div>
+    <h2 style="margin-top:12px">컨테이너 <span id="pfstate" class="chip"></span></h2>
     <div id="containers" class="grid"></div>
+    <div id="containers-none" class="hint" hidden>표시할 컨테이너가 없습니다.</div>
   </section>
-  <section>
+  <section data-tab="backups" id="tab-backups" hidden>
     <h2>백업 (raspberrypi)</h2>
     <div id="backups" class="grid"></div>
     <div class="btns">
@@ -75,24 +109,27 @@
       <span id="minio" class="chip"></span>
     </div>
   </section>
-  <section>
+  <section data-tab="admin" id="tab-admin" hidden>
     <h2>Portainer 스택</h2>
     <div id="stacks" class="grid"></div>
-  </section>
-  <section>
+    <div id="stacks-none" class="hint" hidden>스택 정보가 없습니다.</div>
     <h2>외부 주소</h2>
     <div id="urls" class="grid"></div>
-  </section>
-  <section>
+    <div id="urls-none" class="hint" hidden>설정된 외부 주소가 없습니다.</div>
     <h2>개발 VM 정리</h2>
     <p class="hint">dev-vm의 dangling 이미지와 빌드 캐시만 정리합니다. 볼륨은 건드리지 않습니다.</p>
     <button id="btn-prune" class="ghost">dev-vm 이미지·빌드 캐시 정리</button>
-  </section>
-  <section>
-    <h2>작업 기록</h2>
+    <h2 style="margin-top:14px">작업 기록</h2>
     <div id="history" class="grid"></div>
+    <div id="history-none" class="hint" hidden>작업 기록이 없습니다.</div>
   </section>
 </main>
+<nav id="tabbar" class="tabbar">
+  <button type="button" data-tab="home">홈<span class="badge" hidden></span></button>
+  <button type="button" data-tab="services">서비스<span class="badge" hidden></span></button>
+  <button type="button" data-tab="backups">백업<span class="badge" hidden></span></button>
+  <button type="button" data-tab="admin">관리<span class="badge" hidden></span></button>
+</nav>
 
 <div id="confirm" class="modal">
   <div class="sheet">
@@ -120,11 +157,20 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const HOST_LABEL = { "service-vm": "service-vm", "dev-vm": "dev-vm", "album-vm": "album-vm", "raspberrypi": "raspberrypi" };
+const TABS = ["home", "services", "backups", "admin"];
+const VMS = ["all", "service-vm", "dev-vm", "album-vm"];
+const DISK_ALERT_PCT = 85;
+const TAB_LABEL = { home: "홈", services: "서비스", backups: "백업", admin: "관리" };
 const ACTION_LABEL = { "container.restart": "재시작", "container.stop": "중지", "container.start": "시작",
   "stack.redeploy": "재배포", "devvm.prune": "dev-vm 정리", "pi.backup": "볼륨 백업" };
 const STATUS_LABEL = { running: "진행 중", success: "성공", failed: "실패", interrupted: "중단됨" };
 const JOB_LABEL = { volume: "볼륨 백업 (rsync + restic)", "restic-immich": "Immich restic 백업", "s3-sync": "S3 동기화" };
+const openCards = new Set();
+const scrollMemo = readJson("hr.scroll");
+let restoreScroll = true;
+let currentTab = null;
+let vmFilter = storedChoice("hr.vm", VMS, "all");
+let last = null;
 
 function el(tag, attrs, children) {
   const n = document.createElement(tag);
@@ -141,6 +187,7 @@ function el(tag, attrs, children) {
   return n;
 }
 function chip(text, cls) { return el("span", { class: "chip " + (cls || "") }, text); }
+function codeText(code) { return code >= 400 ? el("span", { class: "code" }, " " + code) : null; }
 function fmtTime(iso) {
   if (!iso) return "기록 없음";
   const d = new Date(iso);
@@ -154,29 +201,77 @@ function gb(mb) { return mb == null ? "-" : (mb / 1024).toFixed(1) + " GB"; }
 function meter(label, pct) {
   const p = Math.max(0, Math.min(100, pct || 0));
   return el("div", null, [el("div", { class: "hint" }, label),
-    el("div", { class: "bar" }, [el("span", { class: p >= 85 ? "hi" : "", style: "width:" + p + "%" })])]);
+    el("div", { class: "bar" }, [el("span", { class: p >= DISK_ALERT_PCT ? "hi" : "", style: "width:" + p + "%" })])]);
+}
+function readJson(key) {
+  try { const v = JSON.parse(sessionStorage.getItem(key)); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+}
+function storedChoice(key, allowed, fallback) {
+  try { const v = localStorage.getItem(key); return allowed.includes(v) ? v : fallback; } catch (e) { return fallback; }
+}
+function saveChoice(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) { /* storage unavailable: default next time */ }
 }
 
-function renderHosts(hosts) {
-  const box = $("hosts"); box.replaceChildren();
-  for (const h of hosts) {
-    const state = !h.ok ? chip("연결 실패", "bad") : h.stale ? chip("오래됨", "stale") : chip("정상", "ok");
-    const memUsed = h.mem_total_mb == null ? null : h.mem_total_mb - h.mem_avail_mb;
-    const memPct = h.mem_total_mb ? Math.round(memUsed * 100 / h.mem_total_mb) : null;
-    box.appendChild(el("div", { class: "item" + (h.stale ? " stale" : "") }, [
-      el("div", { class: "row" }, [el("div", { class: "name" }, HOST_LABEL[h.name] || h.name), state]),
-      el("div", { class: "sub" }, h.updated_at ? "마지막 수집 " + fmtTime(h.updated_at) : "수집된 값 없음"),
-      el("div", { class: "meters" }, [
-        el("div", null, "스왑 사용 " + (h.swap_used_mb == null ? "-" : h.swap_used_mb + " MB")),
-        el("div", null, "가동 " + (h.uptime_s == null ? "-" : Math.floor(h.uptime_s / 86400) + "일")),
-        el("div", null, "부하 " + (h.load1 == null ? "-" : h.load1.toFixed(2))),
-      ]),
-      meter("메모리 " + gb(memUsed) + " / " + gb(h.mem_total_mb) + (memPct == null ? "" : " (" + memPct + "%)"), memPct),
-      meter("디스크 " + (h.disk_pct == null ? "-" : h.disk_pct + "%"), h.disk_pct),
-    ]));
-  }
+// Reuses each row's element across refreshes, so focus, expanded cards and scroll survive the 10 s refresh.
+function syncList(box, rows, make, update) {
+  const nodes = box.nodes || (box.nodes = new Map());
+  const keep = new Set(rows.map((r) => r.key));
+  for (const [k, node] of nodes) if (!keep.has(k)) { node.remove(); nodes.delete(k); }
+  const active = document.activeElement;
+  const focused = active && box.contains(active) ? active : null;
+  rows.forEach((row, i) => {
+    let node = nodes.get(row.key);
+    if (!node) { node = make(row); nodes.set(row.key, node); }
+    update(node, row);
+    if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null);
+  });
+  if (focused && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 
+// ---- tabs: last tab, VM filter and scroll per tab survive reloads; Back returns to the previous tab
+function rememberScroll() {
+  if (!currentTab) return;
+  scrollMemo[currentTab] = window.scrollY;
+  try { sessionStorage.setItem("hr.scroll", JSON.stringify(scrollMemo)); } catch (e) { /* not kept */ }
+}
+function showTab(tab, push) {
+  if (!TABS.includes(tab)) tab = "home";
+  if (currentTab !== tab) rememberScroll();
+  currentTab = tab;
+  for (const s of document.querySelectorAll("section[data-tab]")) s.hidden = s.dataset.tab !== tab;
+  for (const b of $("tabbar").querySelectorAll("button")) b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false");
+  saveChoice("hr.tab", tab);
+  if (push) window.history.pushState({ tab: tab }, "", "#" + tab);
+  else window.history.replaceState({ tab: tab }, "", "#" + tab);
+  window.scrollTo(0, scrollMemo[tab] || 0);
+}
+function initialTab() {
+  const fromHash = location.hash.slice(1);
+  return TABS.includes(fromHash) ? fromHash : storedChoice("hr.tab", TABS, "home");
+}
+$("tabbar").onclick = (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b && b.dataset.tab !== currentTab) showTab(b.dataset.tab, true);
+};
+window.addEventListener("popstate", (e) => showTab((e.state && e.state.tab) || location.hash.slice(1), false));
+window.addEventListener("pagehide", rememberScroll);
+
+function setVmFilter(vm) {
+  vmFilter = vm;
+  saveChoice("hr.vm", vm);
+  paintVmButtons();
+  if (last) renderContainers(last);
+}
+function paintVmButtons() {
+  for (const b of $("vm-filter").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.vm === vmFilter));
+}
+$("vm-filter").onclick = (e) => {
+  const b = e.target.closest("button[data-vm]");
+  if (b) setVmFilter(b.dataset.vm);
+};
+
+// ---- PIN, confirm and log viewer (shared by every tab)
 // The PIN is kept in this tab only and forgotten PIN_KEEP_MS after its last accepted use.
 const PIN_KEEP_MS = 30 * 60 * 1000;
 function savedPin() {
@@ -271,100 +366,6 @@ async function showLogs(host, name) {
 }
 $("v-close").onclick = () => $("viewer").classList.remove("open");
 
-function actionButton(label, cls, body, desc) {
-  return el("button", { class: cls, onclick: () => openConfirm({ title: label + " 확인", desc: desc, body: body, okLabel: label }) }, label);
-}
-
-function linkButtons(c) {
-  const links = c.links || [];
-  const ports = links.filter((l) => l.kind === "port");
-  return links.map((l) => el("a", { class: "btn", href: l.url, target: "_blank", rel: "noopener noreferrer" },
-    l.kind === "external" ? "외부" : ports.length > 1 ? "열기 " + l.port : "열기"));
-}
-
-function renderContainers(list, pf) {
-  $("pfstate").textContent = pf.ok ? (pf.stale ? "오래됨" : "정상") : "Portainer 연결 실패";
-  $("pfstate").className = "chip " + (pf.ok && !pf.stale ? "ok" : pf.ok ? "stale" : "bad");
-  const box = $("containers"); box.replaceChildren();
-  for (const c of list) {
-    const st = c.stale ? chip("마지막 값", "stale")
-      : c.state === "running" ? chip("실행 중", "ok") : chip(c.state || "-", "bad");
-    const hl = c.stale ? null : c.health === "unhealthy" ? chip("unhealthy", "bad") : c.health === "healthy" ? chip("healthy", "ok")
-      : c.health === "starting" ? chip("starting", "warn") : null;
-    const btns = linkButtons(c);
-    const ident = c.host + " / " + c.name;
-    if (c.actions.includes("container.start") && c.state !== "running")
-      btns.push(actionButton("시작", "", { action: "container.start", host: c.host, container: c.name }, ident + " 을(를) 시작합니다."));
-    if (c.actions.includes("container.restart"))
-      btns.push(actionButton("재시작", "ghost", { action: "container.restart", host: c.host, container: c.name },
-        ident + " 을(를) 재시작합니다." + (c.name === "home-remote" ? " 이 페이지는 잠시 끊겼다가 다시 열어야 합니다." : "")));
-    if (c.actions.includes("container.stop") && c.state === "running")
-      btns.push(actionButton("중지", "danger", { action: "container.stop", host: c.host, container: c.name }, ident + " 을(를) 중지합니다."));
-    btns.push(el("button", { class: "ghost", onclick: () => showLogs(c.host, c.name) }, "로그"));
-    box.appendChild(el("div", { class: "item" + (c.stale ? " stale" : "") }, [
-      el("div", { class: "row" }, [el("div", { class: "name" }, c.name), el("div", { class: "row" }, [st, hl])]),
-      el("div", { class: "sub" }, c.host + " · 재시작 " + c.restarts + "회" + (c.stale ? " · 최신 상태 아님" : "")),
-      el("div", { class: "btns" }, btns),
-    ]));
-  }
-  if (!list.length) box.appendChild(el("div", { class: "hint" }, "표시할 컨테이너가 없습니다."));
-}
-
-function renderStacks(list) {
-  const box = $("stacks"); box.replaceChildren();
-  for (const s of list) {
-    const btn = el("button", { class: "ghost", disabled: !s.can_redeploy || s.stale,
-      onclick: () => openConfirm({ title: "재배포 확인", okLabel: "재배포",
-        desc: s.host + " / " + s.name + " 스택을 git에서 다시 받아 재배포합니다. 기존 env와 git 인증은 유지됩니다.",
-        body: { action: "stack.redeploy", stack_id: s.id } }) }, "재배포");
-    const state = s.stale ? chip("마지막 값", "stale") : s.can_redeploy ? chip("가능", "ok") : chip("불가", "");
-    box.appendChild(el("div", { class: "item" + (s.stale ? " stale" : "") }, [
-      el("div", { class: "row" }, [el("div", { class: "name" }, s.name), state]),
-      el("div", { class: "sub" }, s.host + (s.stale ? " · 최신 상태 아님" : "")),
-      el("div", { class: "btns" }, [btn]),
-    ]));
-  }
-  if (!list.length) box.appendChild(el("div", { class: "hint" }, "스택 정보가 없습니다."));
-}
-
-function renderUrls(list) {
-  const box = $("urls"); box.replaceChildren();
-  for (const u of list) {
-    box.appendChild(el("div", { class: "item row" }, [el("div", { class: "name" }, u.name),
-      el("div", { class: "row" }, [el("span", { class: "sub" }, u.code ? String(u.code) : "응답 없음"), chip(u.ok ? "정상" : "실패", u.ok ? "ok" : "bad")])]));
-  }
-  if (!list.length) box.appendChild(el("div", { class: "hint" }, "설정된 외부 주소가 없습니다."));
-}
-
-function renderBackups(list, minio) {
-  const box = $("backups"); box.replaceChildren();
-  for (const b of list) {
-    const c = b.stale ? chip("마지막 값", "stale") : b.ok === null ? chip("알 수 없음", "stale")
-      : b.ok ? chip("성공", "ok") : chip("실패", "bad");
-    box.appendChild(el("div", { class: "item" + (b.stale ? " stale" : "") }, [
-      el("div", { class: "row" }, [el("div", { class: "name" }, JOB_LABEL[b.name] || b.name), c]),
-      el("div", { class: "sub" }, "마지막 완료 " + fmtTime(b.finished_at) + (b.stale ? " · 최신 상태 아님" : "")),
-    ]));
-  }
-  const m = $("minio");
-  m.textContent = minio.ok == null ? "MinIO 미설정" : minio.ok ? "MinIO 정상" : "MinIO 실패";
-  m.className = "chip " + (minio.ok == null ? "stale" : minio.ok ? "ok" : "bad");
-}
-
-function renderHistory(list) {
-  const box = $("history"); box.replaceChildren();
-  for (const a of list.slice(0, 30)) {
-    const cls = a.status === "success" ? "ok" : a.status === "running" ? "warn" : "bad";
-    box.appendChild(el("div", { class: "item" }, [
-      el("div", { class: "row" }, [el("div", { class: "name" }, (ACTION_LABEL[a.action] || a.action) + " · " + a.target),
-        chip(STATUS_LABEL[a.status] || a.status, cls)]),
-      el("div", { class: "sub" }, fmtTime(a.started_at) + (a.finished_at ? " → " + fmtTime(a.finished_at) : "")),
-      el("div", { class: "btns" }, [el("button", { class: "ghost", onclick: () => showOutput(a) }, "결과 보기")]),
-    ]));
-  }
-  if (!list.length) box.appendChild(el("div", { class: "hint" }, "작업 기록이 없습니다."));
-}
-
 async function showOutput(a) {
   const pin = await askPin("작업 결과 보기", (ACTION_LABEL[a.action] || a.action) + " · " + a.target + " 결과를 보려면 PIN을 입력하세요");
   if (!pin) return;
@@ -375,6 +376,207 @@ async function showOutput(a) {
   $("v-title").textContent = (ACTION_LABEL[a.action] || a.action) + " · " + a.target;
   $("v-text").textContent = j.output || "(출력 없음)";
   $("viewer").classList.add("open");
+}
+
+function actionButton(label, cls, body, desc) {
+  return el("button", { class: cls, onclick: () => openConfirm({ title: label + " 확인", desc: desc, body: body, okLabel: label }) }, label);
+}
+
+// ---- problems: the same conditions that alerts count, plus the URL and backup results shown on each tab
+function problemsOf(s) {
+  const out = [];
+  for (const h of s.hosts) {
+    if (!h.ok) out.push({ id: "host:" + h.name, tab: "home", text: h.name + " 연결 실패" });
+    else if (h.disk_pct >= DISK_ALERT_PCT) out.push({ id: "disk:" + h.name, tab: "home", text: h.name + " 디스크 " + h.disk_pct + "%" });
+  }
+  if (!s.portainer.ok) out.push({ id: "portainer", tab: "services", text: "Portainer 연결 실패" });
+  for (const c of s.containers) if (c.problem) out.push({ id: "c:" + c.host + "/" + c.name, tab: "services",
+    text: c.host + " · " + c.name + " · " + (c.health === "unhealthy" ? "unhealthy" : c.state) });
+  for (const b of s.backups) if (b.ok === false) out.push({ id: "b:" + b.name, tab: "backups", text: (JOB_LABEL[b.name] || b.name) + " 백업 실패" });
+  if (s.minio.ok === false) out.push({ id: "minio", tab: "backups", text: "MinIO 연결 실패" });
+  for (const u of s.urls) if (!u.ok) out.push({ id: "u:" + u.name, tab: "admin", text: u.name + " 외부 주소 " + (u.code ? "응답 " + u.code : "응답 없음") });
+  return out;
+}
+function renderProblems(list) {
+  syncList($("problems"), list.map((p) => ({ key: p.id, p })), () => el("div", { class: "item problem" }),
+    (node, { p }) => node.replaceChildren(el("div", { class: "name" }, p.text),
+      el("div", { class: "sub" }, "탭: " + TAB_LABEL[p.tab])));
+  $("problems-none").hidden = list.length > 0;
+}
+function renderBadges(list) {
+  const n = { home: list.length, services: 0, backups: 0, admin: 0 };
+  for (const p of list) if (p.tab !== "home") n[p.tab] += 1;
+  for (const b of $("tabbar").querySelectorAll("button")) {
+    const badge = b.querySelector(".badge");
+    badge.textContent = n[b.dataset.tab];
+    badge.hidden = !n[b.dataset.tab];
+  }
+}
+
+function renderHosts(hosts) {
+  syncList($("hosts"), hosts.map((h) => ({ key: h.name, h })), () => el("div", { class: "item" }), (node, { h }) => {
+    const state = !h.ok ? chip("연결 실패", "bad") : h.stale ? chip("오래됨", "stale") : chip("정상", "ok");
+    const memUsed = h.mem_total_mb == null ? null : h.mem_total_mb - h.mem_avail_mb;
+    const memPct = h.mem_total_mb ? Math.round(memUsed * 100 / h.mem_total_mb) : null;
+    node.className = "item" + (h.stale ? " stale" : "") + (!h.ok || h.disk_pct >= DISK_ALERT_PCT ? " problem" : "");
+    node.replaceChildren(
+      el("div", { class: "row" }, [el("div", { class: "name" }, h.name), state]),
+      el("div", { class: "sub" }, h.updated_at ? "마지막 수집 " + fmtTime(h.updated_at) : "수집된 값 없음"),
+      el("div", { class: "meters" }, [
+        el("div", null, "스왑 사용 " + (h.swap_used_mb == null ? "-" : h.swap_used_mb + " MB")),
+        el("div", null, "가동 " + (h.uptime_s == null ? "-" : Math.floor(h.uptime_s / 86400) + "일")),
+        el("div", null, "부하 " + (h.load1 == null ? "-" : h.load1.toFixed(2))),
+      ]),
+      meter("메모리 " + gb(memUsed) + " / " + gb(h.mem_total_mb) + (memPct == null ? "" : " (" + memPct + "%)"), memPct),
+      meter("디스크 " + (h.disk_pct == null ? "-" : h.disk_pct + "%"), h.disk_pct));
+  });
+}
+
+function renderShortcuts(list) {
+  syncList($("shortcuts"), list.map((x) => ({ key: x.name, x })),
+    () => el("a", { class: "btn", target: "_blank", rel: "noopener noreferrer" }),
+    (node, { x }) => { node.href = x.url; node.replaceChildren(...[x.name, codeText(x.code)].filter(Boolean)); });
+  $("shortcuts-none").hidden = list.length > 0;
+}
+
+// ---- services: problems first, then normal, then containers without any address under 기타
+function renderContainers(s) {
+  $("pfstate").textContent = s.portainer.ok ? (s.portainer.stale ? "오래됨" : "정상") : "Portainer 연결 실패";
+  $("pfstate").className = "chip " + (s.portainer.ok && !s.portainer.stale ? "ok" : s.portainer.ok ? "stale" : "bad");
+  const shown = s.containers.filter((c) => vmFilter === "all" || c.host === vmFilter);
+  const groups = { problem: [], normal: [], none: [] };
+  for (const c of shown) groups[c.problem ? "problem" : c.links.length ? "normal" : "none"].push(c);
+  const rows = [];
+  for (const [g, title] of [["problem", "문제"], ["normal", null], ["none", "기타"]]) {
+    if (!groups[g].length) continue;
+    if (title) rows.push({ key: "group:" + g, heading: title });
+    for (const c of groups[g]) rows.push({ key: c.host + "/" + c.name, c });
+  }
+  syncList($("containers"), rows, (r) => (r.heading ? el("div", { class: "group" }) : cardNode()),
+    (node, r) => { if (r.heading) node.textContent = r.heading; else updateCard(node, r.c); });
+  $("containers-none").hidden = shown.length > 0;
+}
+function cardNode() {
+  const name = el("span", { class: "name" });
+  const host = el("span", { class: "card-host" });
+  const states = el("span", { class: "states" });
+  const toggle = el("button", { class: "toggle", type: "button", "aria-expanded": "false" }, [name, host, states]);
+  const links = el("span", { class: "card-links" });
+  const sub = el("div", { class: "sub" });
+  const btns = el("div", { class: "btns" });
+  const body = el("div", { class: "card-body" }, [sub, btns]);
+  const node = el("div", { class: "item" }, [el("div", { class: "card-head" }, [toggle, links]), body]);
+  node.__p = { name, host, states, links, sub, btns, body, toggle, linkSig: null, actSig: null };
+  toggle.onclick = () => {
+    const key = node.dataset.key;
+    if (openCards.has(key)) openCards.delete(key); else openCards.add(key);
+    paintOpen(node);
+  };
+  return node;
+}
+function paintOpen(node) {
+  const open = openCards.has(node.dataset.key);
+  node.__p.body.hidden = !open;
+  node.__p.toggle.setAttribute("aria-expanded", String(open));
+}
+function updateCard(node, c) {
+  const p = node.__p;
+  node.dataset.key = c.host + "/" + c.name;
+  node.className = "item" + (c.stale ? " stale" : "") + (c.problem ? " problem" : "");
+  p.name.textContent = c.name;
+  p.host.textContent = c.host;
+  const st = c.stale ? chip("마지막 값", "stale") : c.state === "running" ? chip("실행 중", "ok") : chip(c.state || "-", c.problem ? "bad" : "");
+  const hl = c.stale ? null : c.health === "unhealthy" ? chip("unhealthy", "bad") : c.health === "healthy" ? chip("healthy", "ok")
+    : c.health === "starting" ? chip("starting", "warn") : null;
+  p.states.replaceChildren(...[st, hl].filter(Boolean));
+  const linkSig = JSON.stringify(c.links);
+  if (p.linkSig !== linkSig) {
+    p.linkSig = linkSig;
+    const ports = c.links.filter((l) => l.kind === "port").length;
+    p.links.replaceChildren(...c.links.map((l) => el("a", { class: "btn", href: l.url, target: "_blank", rel: "noopener noreferrer" },
+      [l.kind === "external" ? "외부" : ports > 1 ? "열기 " + l.port : "열기", codeText(l.code)])));
+  }
+  p.sub.textContent = c.host + " · 재시작 " + c.restarts + "회" + (c.stale ? " · 최신 상태 아님" : "");
+  const actSig = [c.host, c.name, c.state, c.actions.join(",")].join("|");
+  if (p.actSig !== actSig) {
+    p.actSig = actSig;
+    const ident = c.host + " / " + c.name;
+    const btns = [];
+    if (c.actions.includes("container.start") && c.state !== "running")
+      btns.push(actionButton("시작", "", { action: "container.start", host: c.host, container: c.name }, ident + " 을(를) 시작합니다."));
+    if (c.actions.includes("container.restart"))
+      btns.push(actionButton("재시작", "ghost", { action: "container.restart", host: c.host, container: c.name },
+        ident + " 을(를) 재시작합니다." + (c.name === "home-remote" ? " 이 페이지는 잠시 끊겼다가 다시 열어야 합니다." : "")));
+    if (c.actions.includes("container.stop") && c.state === "running")
+      btns.push(actionButton("중지", "danger", { action: "container.stop", host: c.host, container: c.name }, ident + " 을(를) 중지합니다."));
+    btns.push(el("button", { class: "ghost", onclick: () => showLogs(c.host, c.name) }, "로그"));
+    p.btns.replaceChildren(...btns);
+  }
+  paintOpen(node);
+}
+
+function renderStacks(list) {
+  syncList($("stacks"), list.map((s) => ({ key: String(s.id), s })), () => {
+    const name = el("div", { class: "name" }), state = el("span"), sub = el("div", { class: "sub" });
+    const btn = el("button", { class: "ghost" }, "재배포");
+    const node = el("div", { class: "item" }, [el("div", { class: "row" }, [name, state]), sub, el("div", { class: "btns" }, [btn])]);
+    node.__p = { name, state, sub, btn };
+    return node;
+  }, (node, { s }) => {
+    const p = node.__p;
+    node.className = "item" + (s.stale ? " stale" : "");
+    p.name.textContent = s.name;
+    p.state.className = "chip " + (s.stale ? "stale" : s.can_redeploy ? "ok" : "");
+    p.state.textContent = s.stale ? "마지막 값" : s.can_redeploy ? "가능" : "불가";
+    p.sub.textContent = s.host + (s.stale ? " · 최신 상태 아님" : "");
+    p.btn.disabled = !s.can_redeploy || s.stale;
+    p.btn.onclick = () => openConfirm({ title: "재배포 확인", okLabel: "재배포",
+      desc: s.host + " / " + s.name + " 스택을 git에서 다시 받아 재배포합니다. 기존 env와 git 인증은 유지됩니다.",
+      body: { action: "stack.redeploy", stack_id: s.id } });
+  });
+  $("stacks-none").hidden = list.length > 0;
+}
+
+function renderUrls(list) {
+  syncList($("urls"), list.map((u) => ({ key: u.name, u })), () => el("div", { class: "item row" }), (node, { u }) => {
+    node.className = "item row" + (u.ok ? "" : " problem");
+    node.replaceChildren(el("div", { class: "name" }, u.name),
+      el("div", { class: "row" }, [el("span", { class: "sub" }, u.code ? String(u.code) : "응답 없음"), chip(u.ok ? "정상" : "실패", u.ok ? "ok" : "bad")]));
+  });
+  $("urls-none").hidden = list.length > 0;
+}
+
+function renderBackups(list, minio) {
+  syncList($("backups"), list.map((b) => ({ key: b.name, b })), () => el("div", { class: "item" }), (node, { b }) => {
+    const c = b.stale ? chip("마지막 값", "stale") : b.ok === null ? chip("알 수 없음", "stale")
+      : b.ok ? chip("성공", "ok") : chip("실패", "bad");
+    node.className = "item" + (b.stale ? " stale" : "") + (b.ok === false ? " problem" : "");
+    node.replaceChildren(el("div", { class: "row" }, [el("div", { class: "name" }, JOB_LABEL[b.name] || b.name), c]),
+      el("div", { class: "sub" }, "마지막 완료 " + fmtTime(b.finished_at) + (b.stale ? " · 최신 상태 아님" : "")));
+  });
+  const m = $("minio");
+  m.textContent = minio.ok == null ? "MinIO 미설정" : minio.ok ? "MinIO 정상" : "MinIO 실패";
+  m.className = "chip " + (minio.ok == null ? "stale" : minio.ok ? "ok" : "bad");
+}
+
+function renderHistory(list) {
+  const rows = list.slice(0, 30).map((a) => ({ key: a.id, a }));
+  syncList($("history"), rows, () => {
+    const title = el("div", { class: "name" }), state = el("span"), when = el("div", { class: "sub" });
+    const btn = el("button", { class: "ghost" }, "결과 보기");
+    const node = el("div", { class: "item" }, [el("div", { class: "row" }, [title, state]), when, el("div", { class: "btns" }, [btn])]);
+    node.__p = { title, state, when, btn };
+    return node;
+  }, (node, { a }) => {
+    const p = node.__p;
+    const cls = a.status === "success" ? "ok" : a.status === "running" ? "warn" : "bad";
+    p.title.textContent = (ACTION_LABEL[a.action] || a.action) + " · " + a.target;
+    p.state.className = "chip " + cls;
+    p.state.textContent = STATUS_LABEL[a.status] || a.status;
+    p.when.textContent = fmtTime(a.started_at) + (a.finished_at ? " → " + fmtTime(a.finished_at) : "");
+    p.btn.onclick = () => showOutput(a);
+  });
+  $("history-none").hidden = list.length > 0;
 }
 
 $("btn-pi-backup").onclick = () => openConfirm({ title: "볼륨 백업 실행", okLabel: "백업 실행",
@@ -391,22 +593,34 @@ function setOffline(on) {
   if (on) $("updated").textContent = "앱 연결 끊김";
 }
 
+function render(s, actions) {
+  last = s;
+  const problems = problemsOf(s);
+  renderProblems(problems);
+  renderBadges(problems);
+  renderHosts(s.hosts);
+  renderShortcuts(s.shortcuts);
+  renderContainers(s);
+  renderBackups(s.backups, s.minio);
+  renderStacks(s.stacks);
+  renderUrls(s.urls);
+  renderHistory(actions);
+}
+
 async function refresh() {
   try {
     const [s, a] = await Promise.all([fetch("/api/status").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
       fetch("/api/actions").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })]);
     setOffline(false);
-    renderHosts(s.hosts);
-    renderContainers(s.containers, s.portainer);
-    renderBackups(s.backups, s.minio);
-    renderStacks(s.stacks);
-    renderUrls(s.urls);
-    renderHistory(a);
+    render(s, a);
     $("updated").textContent = "갱신 " + fmtTime(s.generated_at);
+    if (restoreScroll) { restoreScroll = false; window.scrollTo(0, scrollMemo[currentTab] || 0); }
   } catch (e) {
     setOffline(true);
   }
 }
+showTab(initialTab(), false);
+paintVmButtons();
 refresh();
 showLock();
 setInterval(() => { refresh(); showLock(); }, 10000);

@@ -125,6 +125,22 @@ class Alerts:
             if backups is not None:
                 self._evaluate_backups(backups)
 
+    def attention(self, containers):
+        """Problem flag per 'host/name'. A running container is a problem while unhealthy. A stopped one is a
+        problem only when it was seen running (or started from the app) and no stop from the app acknowledged it:
+        the same state that opens an alert. A one-shot (restart policy 'no' or unset) that exited with code 0 is
+        not a problem; alerts are not affected by this."""
+        out = {}
+        for c in containers:
+            ident = f"{c['host']}/{c['name']}"
+            if c["state"] == "running":
+                out[ident] = c["health"] == "unhealthy"
+            else:
+                r = self._row(f"container:{ident}")
+                one_shot_ok = c.get("restart") in ("", "no") and c.get("exit_code") == 0
+                out[ident] = bool(r and r["armed"] and not r["acked"]) and not one_shot_ok
+        return out
+
     def _evaluate_backups(self, backups):
         for job, info in backups.items():
             run = info.get("run")

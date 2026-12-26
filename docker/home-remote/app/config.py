@@ -5,6 +5,13 @@ from dataclasses import dataclass, field
 HOST_ENDPOINTS = {"service-vm": 3, "dev-vm": 4, "album-vm": 5}
 PI_HOST = "raspberrypi"
 HOST_NAMES = ("service-vm", "dev-vm", "album-vm", PI_HOST)
+SHORTCUTS = (
+    ("Proxmox", "https://192.168.1.11:8006"),
+    ("NPM", "http://192.168.1.12:81"),
+    ("NPM API", "http://192.168.1.12:3000"),
+    ("MinIO 콘솔", "http://192.168.1.15:9001"),
+    ("MinIO API", "http://192.168.1.15:9000"),
+)
 SELF_CONTAINER = "home-remote"
 SELF_STACK = "home-remote"
 PROTECTED_CONTAINERS = frozenset({"portainer", "portainer_agent", "tailscale", SELF_CONTAINER})

@@ -1,13 +1,17 @@
+import http.server
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 
 from fakes import STATUS_OK, job_log  # noqa: F401  (fakes sets sys.path)
+from app import clients as client_mod
 from app.clients import demux_logs, parse_backup_status, parse_job_log, parse_status
 from app.config import Config, load_config, parse_ssh_hosts
 from app import links as link_mod
@@ -200,14 +204,14 @@ class _Inline:
 
 def test_link_probe_keeps_link_through_one_miss_and_drops_after_three(monkeypatch):
     answers = iter([True, False, True, False, False, False])
-    monkeypatch.setattr(link_mod, "probe_page", lambda url: next(answers))
+    monkeypatch.setattr(link_mod, "probe_address", lambda url: (url, 200) if next(answers) else None)
     now = [1000.0]
     lp = LinkProbes(10, lambda: now[0])
     lp.pool = _Inline()
     rows = [{"id": "c1", "name": "svc", "state": "running", "ports": [8080]}]
 
     def shown():
-        lp.sync("service-vm", "10.0.0.2", rows)
+        lp.sync("service-vm", link_mod.container_wants("service-vm", "10.0.0.2", rows))
         return bool(lp.confirmed().get(("service-vm", "c1")))
 
     assert shown()
@@ -221,3 +225,141 @@ def test_link_probe_keeps_link_through_one_miss_and_drops_after_three(monkeypatc
     assert shown()
     now[0] += lp.quick
     assert not shown()
+
+
+class _Codes(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(int(self.path.strip("/")))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def code_server():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Codes)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.parametrize("code", [200, 302, 401, 403, 404, 500])
+def test_any_http_status_is_an_address(code_server, code):
+    url = f"http://127.0.0.1:{code_server}/{code}"
+    assert client_mod.probe_address(url, timeout=3) == (url, code)
+
+
+def test_refused_connection_is_no_address():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    closed = s.getsockname()[1]
+    s.close()
+    assert client_mod.probe_address(f"http://127.0.0.1:{closed}/", timeout=2) is None
+
+
+def test_non_http_reply_and_silence_are_no_address():
+    talk = socket.socket()
+    talk.bind(("127.0.0.1", 0))
+    talk.listen(1)
+    quiet = socket.socket()
+    quiet.bind(("127.0.0.1", 0))
+    quiet.listen(1)
+
+    def talker():
+        conn, _ = talk.accept()
+        conn.recv(1024)
+        conn.sendall(b"+PONG\r\n")
+        conn.close()
+
+    threading.Thread(target=talker, daemon=True).start()
+    try:
+        assert client_mod.probe_address(f"http://127.0.0.1:{talk.getsockname()[1]}/", timeout=2) is None
+        assert client_mod.probe_address(f"http://127.0.0.1:{quiet.getsockname()[1]}/", timeout=0.5) is None
+    finally:
+        talk.close()
+        quiet.close()
+
+
+def test_plain_400_from_a_tls_port_links_the_https_address(monkeypatch):
+    def tls_only(opener, url, timeout):
+        if url.startswith("http://"):
+            return 400, False
+        return (403, False) if url == "https://10.0.0.5:9001/" else (None, False)
+
+    monkeypatch.setattr(client_mod, "_status", tls_only)
+    assert client_mod.probe_address("http://10.0.0.5:9001/", timeout=1) == ("https://10.0.0.5:9001/", 403)
+    monkeypatch.setattr(client_mod, "_status", lambda opener, url, timeout: (400, False) if url.startswith("http://") else (None, False))
+    assert client_mod.probe_address("http://10.0.0.5:9001/", timeout=1) == ("http://10.0.0.5:9001/", 400)
+
+
+def test_plain_close_or_reset_on_a_tls_port_links_the_https_address(monkeypatch):
+    def tls_only(opener, url, timeout):
+        if url.startswith("http://"):
+            return None, True
+        return (403, False) if url == "https://10.0.0.5:9001/" else (None, False)
+
+    monkeypatch.setattr(client_mod, "_status", tls_only)
+    assert client_mod.probe_address("http://10.0.0.5:9001/", timeout=1) == ("https://10.0.0.5:9001/", 403)
+
+
+def test_closed_connection_is_reported_as_closed_and_a_dead_https_gives_no_link():
+    talk = socket.socket()
+    talk.bind(("127.0.0.1", 0))
+    talk.listen(1)
+
+    def closer():
+        while True:
+            try:
+                conn, _ = talk.accept()
+            except OSError:
+                return
+            conn.close()
+
+    threading.Thread(target=closer, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{talk.getsockname()[1]}/"
+        assert client_mod._status(client_mod._NO_REDIRECT, url, 2) == (None, True)
+        assert client_mod.probe_address(url, timeout=2) is None
+    finally:
+        talk.close()
+
+
+def test_timeout_or_refusal_never_tries_https(monkeypatch):
+    calls = []
+
+    def no_answer(opener, url, timeout):
+        calls.append(url)
+        return None, False
+
+    monkeypatch.setattr(client_mod, "_status", no_answer)
+    assert client_mod.probe_address("http://10.0.0.5:9001/", timeout=1) is None
+    assert calls == ["http://10.0.0.5:9001/"]
+
+
+def test_https_address_is_probed_without_certificate_checks(monkeypatch):
+    seen = []
+
+    def record(opener, url, timeout):
+        seen.append(opener)
+        return 200, False
+
+    monkeypatch.setattr(client_mod, "_status", record)
+    assert client_mod.probe_address("https://192.168.1.11:8006", timeout=1) == ("https://192.168.1.11:8006", 200)
+    assert seen == [client_mod._TLS_NO_REDIRECT]
+
+
+def test_container_targets_include_the_app_and_skip_stopped_ones():
+    rows = [{"id": "a", "name": "home-remote", "state": "running", "ports": [8080]},
+            {"id": "b", "name": "old", "state": "exited", "ports": [9000]}]
+    assert link_mod.container_wants("service-vm", "192.168.1.13", rows) == {
+        ("service-vm", "a", 8080): "http://192.168.1.13:8080/"}
+
+
+def test_shortcuts_are_fixed_lan_addresses():
+    from app.config import SHORTCUTS
+    assert [u for _, u in SHORTCUTS] == ["https://192.168.1.11:8006", "http://192.168.1.12:81",
+                                         "http://192.168.1.12:3000", "http://192.168.1.15:9001",
+                                         "http://192.168.1.15:9000"]

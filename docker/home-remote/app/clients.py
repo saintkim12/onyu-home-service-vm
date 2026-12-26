@@ -3,6 +3,7 @@
 import http.client
 import json
 import re
+import ssl
 import subprocess
 import urllib.error
 import urllib.parse
@@ -132,37 +133,49 @@ def parse_status(text: str) -> dict:
     }
 
 
-_NO_REDIRECT = urllib.request.build_opener(
-    type("NoRedirect", (urllib.request.HTTPRedirectHandler,),
-         {"redirect_request": lambda self, *a, **k: None}))
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_TLS_CTX = ssl.create_default_context()
+_TLS_CTX.check_hostname = False
+_TLS_CTX.verify_mode = ssl.CERT_NONE  # LAN services use self-signed certificates
+_NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
+_TLS_NO_REDIRECT = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=_TLS_CTX))
+
+
+def _status(opener, url: str, timeout: float):
+    """(code, closed): the status of the first reply whatever it is, else (None, closed). closed is True only when
+    the peer closed or reset the connection before replying; refused, timeout and non-HTTP replies give False."""
+    try:
+        with opener.open(url, timeout=timeout) as r:
+            return r.status, False
+    except urllib.error.HTTPError as e:
+        return e.code, False
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        reason = getattr(e, "reason", e)
+        return None, isinstance(reason, (ConnectionResetError, BrokenPipeError))
 
 
 def probe_http(url: str, timeout: float = 5.0):
-    """Returns (ok, code). Redirects are not followed: a 302 to a login page counts as up."""
-    try:
-        with _NO_REDIRECT.open(urllib.request.Request(url, method="GET"), timeout=timeout) as r:
-            code = r.status
-    except urllib.error.HTTPError as e:
-        code = e.code
-    except (OSError, ValueError):
-        return False, None
-    return 200 <= code < 400, code
+    """Status code without following redirects (a 302 is an answer), or None."""
+    return _status(_NO_REDIRECT, url, timeout)[0]
 
 
-class _FollowRedirects(urllib.request.HTTPRedirectHandler):
-    max_redirections = 3
-
-
-_FOLLOW = urllib.request.build_opener(_FollowRedirects)
-
-
-def probe_page(url: str, timeout: float = 5.0) -> bool:
-    """True when the final response, after up to three redirects, is 200 text/html."""
-    try:
-        with _FOLLOW.open(url, timeout=timeout) as r:
-            return r.status == 200 and r.headers.get_content_type() == "text/html"
-    except (OSError, ValueError, http.client.HTTPException):
-        return False
+def probe_address(url: str, timeout: float = 5.0):
+    """(link, code) when the address answers, else None. A TLS port spoken to in plain HTTP answers 400
+    (portainer_agent does) or closes the connection; either way the same address is tried over https and that
+    URL becomes the link. Refused and timed-out connections are not retried."""
+    code, closed = _status(_TLS_NO_REDIRECT if url.startswith("https://") else _NO_REDIRECT, url, timeout)
+    if url.startswith("http://") and (code == 400 or closed):
+        tls = "https://" + url[len("http://"):]
+        tls_code, _ = _status(_TLS_NO_REDIRECT, tls, timeout)
+        if tls_code is not None:
+            return tls, tls_code
+    if code is None:
+        return None
+    return url, code
 
 
 BLOCK_RE = re.compile(r"^\[([^\]]+)\] =+ .*? (Start|End) =+\s*$")

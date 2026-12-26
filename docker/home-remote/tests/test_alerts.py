@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from fakes import FakeClock, FakePortainer, FakeSsh, STATUS_OK, job_log
@@ -233,6 +235,70 @@ def test_failed_ntfy_send_is_retried_next_poll(w):
     assert w.sent == []
     w.poll()
     assert w.sent == ["컨테이너 중단: immich_server"]
+
+
+def _snap_row(w, host, name):
+    return next(r for r in w.mon.snapshot()["containers"] if r["host"] == host and r["name"] == name)
+
+
+def test_problem_flag_follows_the_alert_state(w):
+    w.poll()  # armed while running
+    assert _snap_row(w, "service-vm", "immich_server")["problem"] is False
+    w.pt.endpoints[3][0]["state"] = "exited"
+    w.poll()
+    assert _snap_row(w, "service-vm", "immich_server")["problem"] is True
+
+
+def test_stop_from_the_app_clears_the_problem_before_the_next_poll(w):
+    w.poll()
+    w.pt.endpoints[3][0]["state"] = "exited"
+    w.poll()
+    assert _snap_row(w, "service-vm", "immich_server")["problem"] is True
+    w.alerts.end(["container:service-vm/immich_server"], effect="acknowledge")
+    assert _snap_row(w, "service-vm", "immich_server")["problem"] is False
+
+
+def test_status_answers_while_an_ntfy_send_is_stuck(w):
+    w.poll()  # armed while running
+    w.pt.endpoints[3][0]["state"] = "exited"
+    w.poll()  # bad since now
+    sending, release = threading.Event(), threading.Event()
+
+    def blocking_sender(title, msg):
+        sending.set()
+        release.wait(10)
+        return True
+
+    w.alerts.sender = blocking_sender
+    poll = threading.Thread(target=w.poll, args=(GRACE + 10,), daemon=True)
+    poll.start()
+    try:
+        assert sending.wait(5), "the open alert never reached ntfy"
+        rows = {}
+        status = threading.Thread(target=lambda: rows.update(c=w.mon.snapshot()["containers"]), daemon=True)
+        status.start()
+        status.join(3)
+        assert not status.is_alive(), "status waited for the ntfy send"
+        assert next(r for r in rows["c"] if r["name"] == "immich_server")["problem"] is True
+    finally:
+        release.set()
+        poll.join(5)
+
+
+def test_one_shot_exit_zero_is_not_a_problem_but_error_exit_is(w):
+    w.poll()  # armed while running
+    row = {"host": "service-vm", "name": "immich_server", "state": "exited", "health": None,
+           "restart": "no", "exit_code": 0}
+    assert w.alerts.attention([row]) == {"service-vm/immich_server": False}
+    assert w.alerts.attention([{**row, "exit_code": 1}]) == {"service-vm/immich_server": True}
+    assert w.alerts.attention([{**row, "restart": "unless-stopped"}]) == {"service-vm/immich_server": True}
+
+
+def test_container_stopped_at_first_sight_is_not_a_problem(tmp_path):
+    w = World(tmp_path)
+    w.pt.add(3, "authentik-server", state="exited")
+    w.poll()
+    assert _snap_row(w, "service-vm", "authentik-server")["problem"] is False
 
 
 def test_alerts_off_without_ntfy_config(tmp_path):

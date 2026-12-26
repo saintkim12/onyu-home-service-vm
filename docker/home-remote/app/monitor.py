@@ -3,9 +3,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from .clients import BACKUP_JOBS, PortainerError, parse_backup_status, parse_status, probe_http
-from .config import HOST_ENDPOINTS, HOST_NAMES, PI_HOST
+from .config import HOST_ENDPOINTS, HOST_NAMES, PI_HOST, SHORTCUTS
 from .db import iso
-from .links import LinkProbes, external_map, published_tcp_ports
+from .links import SHORTCUT_SCOPE, LinkProbes, container_wants, external_map, published_tcp_ports, shortcut_wants
 from .policy import ENDPOINT_HOST, allowed_container_actions, can_redeploy
 
 log = logging.getLogger("home-remote.monitor")
@@ -49,6 +49,7 @@ class Monitor:
         self.backups = {j: {"ok": None, "finished_at": None, "running": False, "run": None} for j in BACKUP_JOBS}
         self.links = LinkProbes(cfg.poll_seconds, clock)
         self.external = external_map(cfg.url_checks)
+        self.external_codes = {}
         self.thread = None
 
     def start(self):
@@ -107,6 +108,8 @@ class Monitor:
                 "project": (it.get("Labels") or {}).get("com.docker.compose.project"),
                 "actions": allowed_container_actions(name),
                 "ports": published_tcp_ports(it.get("Ports")),
+                "restart": ((info.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name"),
+                "exit_code": st.get("ExitCode"),
             })
         return out
 
@@ -133,6 +136,7 @@ class Monitor:
         url_futures = [self.pool.submit(probe_http, url) for _, url in self.cfg.url_checks]
         minio_future = self.pool.submit(probe_http, self.cfg.minio_url + "/minio/health/live") if self.cfg.minio_url else None
         pf = self.pool.submit(self._portainer_collect)
+        self.links.sync(SHORTCUT_SCOPE, shortcut_wants())
 
         fresh_disks = {}
         backups_fresh = None
@@ -162,11 +166,17 @@ class Monitor:
                     log.warning("backup status failed (%s)", type(e).__name__)
 
         containers_fresh, generation = self._collect_portainer(pf)
+        codes = [f.result() for f in url_futures]
         with self.lock:
-            self.urls = [{"name": n, "ok": ok, "code": code}
-                         for (n, _), (ok, code) in zip(self.cfg.url_checks, [f.result() for f in url_futures])]
+            self.urls = [{"name": n, "ok": code is not None and code < 500, "code": code}
+                         for (n, _), code in zip(self.cfg.url_checks, codes)]
+            self.external_codes = {}
+            for (n, url), code in zip(self.cfg.url_checks, codes):
+                if self.external.get(n) == url:
+                    self.external_codes.setdefault(n, code)
             if minio_future is not None:
-                self.minio = {"ok": minio_future.result()[0]}
+                code = minio_future.result()
+                self.minio = {"ok": code is not None and 200 <= code < 400}
         self.alerts.evaluate(generation=generation, containers=containers_fresh, disks=fresh_disks,
                              backups=backups_fresh, now=now)
 
@@ -211,7 +221,7 @@ class Monitor:
                     self.endpoint_state[host] = {"ok": True, "updated_at": now}
         for host, items in results.items():
             if items is not None:
-                self.links.sync(host, self._address(host), items)
+                self.links.sync(host, container_wants(host, self._address(host), items))
         fresh = [c for items in results.values() if items is not None for c in items]
         return fresh, generation
 
@@ -222,13 +232,18 @@ class Monitor:
     def _links(self, host, c, confirmed):
         if c["state"] != "running":
             return []
-        out = [{"kind": "port", "port": port, "url": url} for port, url in confirmed.get((host, c["id"]), [])]
+        out = [{"kind": "port", "port": port, "url": url, "code": code}
+               for port, url, code in confirmed.get((host, c["id"]), [])]
         if c["name"] in self.external:
-            out.append({"kind": "external", "port": None, "url": self.external[c["name"]]})
+            out.append({"kind": "external", "port": None, "url": self.external[c["name"]],
+                        "code": self.external_codes.get(c["name"])})
         return out
 
     def snapshot(self):
         now = self.clock()
+        with self.lock:
+            rows = [c for items in self.containers.values() for c in items]
+        attention = self.alerts.attention(rows)
         with self.lock:
             hosts = []
             for name in HOST_NAMES:
@@ -250,12 +265,15 @@ class Monitor:
                     "load1": v.get("load1"),
                 })
             confirmed = self.links.confirmed()
+            shortcuts = [{"name": name, "url": url, "code": code}
+                         for name, _ in SHORTCUTS for _, url, code in confirmed.get((SHORTCUT_SCOPE, name), [])]
             containers = []
             for host in HOST_ENDPOINTS:
                 stale = self._stale(self.endpoint_state[host], now)
                 for c in self.containers.get(host, []):
                     row = {k: c[k] for k in ("host", "name", "state", "health", "restarts", "actions")}
                     row["stale"] = stale
+                    row["problem"] = attention.get(f"{host}/{c['name']}", False)
                     row["links"] = self._links(host, c, confirmed)
                     containers.append(row)
             stacks_stale = self._stale(self.stacks_state, now)
@@ -271,6 +289,7 @@ class Monitor:
                 "containers": containers,
                 "stacks": stacks,
                 "urls": list(self.urls),
+                "shortcuts": shortcuts,
                 "backups": backups,
                 "minio": dict(self.minio),
                 "portainer": {"ok": ps_ok, "updated_at": iso(ps_updated),
