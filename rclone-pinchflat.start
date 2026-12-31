@@ -1,0 +1,15 @@
+#!/bin/sh
+modprobe fuse
+mkdir -p /mnt/pinchflat-s3
+rclone mount pinchflat-s3:pinchflat /mnt/pinchflat-s3 \
+  --vfs-cache-mode=full \
+  --cache-dir=/mnt/rclone-cache \
+  --vfs-cache-max-size 4G \
+  --vfs-cache-max-age 1h \
+  --vfs-cache-min-free-space 5G \
+  --dir-cache-time=6h \
+  --allow-other \
+  --umask=002 \
+  --buffer-size=16M \
+  --log-level INFO \
+  --log-file /var/log/rclone-pinchflat.log &

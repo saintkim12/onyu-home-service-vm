@@ -1,0 +1,22 @@
+services:
+  pinchflat:
+    image: ghcr.io/thebadfella/pinchflat-ngx:2026.12.1
+    container_name: pinchflat
+    ports:
+      - "${PINCHFLAT_PORT}:8945"
+    environment:
+      TZ: Asia/Seoul
+      LOG_LEVEL: info
+      DOWNLOAD_STAGING_PATH: /staging
+      YT_DLP_WORKER_CONCURRENCY: "1"
+    volumes:
+      - /opt/data/pinchflat:/config
+      - /opt/localdata/pinchflat/staging:/staging
+      - /mnt/pinchflat-s3:/downloads
+    # Docker starts before the rclone mount at boot; without the mount, videos would land on the VM disk.
+    command: ["/bin/sh", "-c", "[ -f /downloads/.keep ] || { echo 'MinIO mount missing'; exit 1; }; exec /app/bin/docker_start"]
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f /downloads/.keep ] && curl -fsS http://localhost:8945/healthcheck"]
+      interval: 30s
+      start_period: 60s
+    restart: unless-stopped
